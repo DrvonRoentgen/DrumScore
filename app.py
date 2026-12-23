@@ -24,6 +24,12 @@ if sys.stdout is None:            # .exe ohne Konsole
 app = Flask(__name__)
 app.config["MAX_FORM_PARTS"] = 20000     # ein Bild pro Note
 jobs = {}
+CONFIG = Path.home() / ".drumscore.json"
+try:      # selbst gewählter Speicherort
+    WORK = Path(json.loads(CONFIG.read_text(encoding="utf-8"))["folder"])
+except Exception:
+    pass
+window = None
 lock = threading.Lock()          # immer nur ein Song gleichzeitig
 YT = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 
@@ -178,6 +184,34 @@ def create():
 def status(job):
     return jsonify({k: v for k, v in load(job).items() if k not in ("drums", "src", "url")})
 
+@app.get("/folder")
+def folder():
+    return jsonify(folder=str(WORK))
+
+@app.post("/folder")
+def choose_folder():
+    global WORK
+    if lock.locked():
+        return jsonify(error="Bitte warten, bis die Analyse fertig ist."), 409
+    if window is None:
+        return jsonify(error="Die Ordnerwahl geht nur im Programmfenster."), 400
+    import webview
+    kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+    chosen = window.create_file_dialog(kind)
+    if chosen:
+        WORK = Path(chosen[0])
+        CONFIG.write_text(json.dumps({"folder": str(WORK)}), encoding="utf-8")
+        jobs.clear()
+    return jsonify(folder=str(WORK), changed=bool(chosen))
+
+def unblock():
+    """Entfernt die Internet-Sperre von Windows (wie Unblock-File) im Programmordner."""
+    for f in Path(sys.executable).parent.rglob("*"):
+        try:
+            os.remove(f"{f}:Zone.Identifier")
+        except OSError:
+            pass
+
 @app.get("/songs")
 def songs():
     found = [(f.parent.name, load(f.parent.name)) for f in WORK.glob("*/song.json")]
@@ -225,6 +259,7 @@ def video(job):
     (d / "list.txt").write_text("\n".join(lines))
     out = d / "drumsheet.mp4"
     sound, vol = src, [min(max(float(v), 0), 2) for v in request.form["vol"].split(",")]
+    vol = [v * vol[4] for v in vol[:4]]        # Gesamtlautstärke einrechnen
     if vol != [1.0] * 4:          # Reglerstellung ins Video übernehmen
         sound = d / "mix.wav"
         mix = ["ffmpeg", "-y"]
@@ -248,10 +283,12 @@ def video(job):
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
+    if FROZEN and os.name == "nt":
+        unblock()
     import webview
     from werkzeug.serving import make_server
     server = make_server("127.0.0.1", 0, app, threaded=True)     # freier Port
     threading.Thread(target=server.serve_forever, daemon=True).start()
     webview.settings["ALLOW_DOWNLOADS"] = True                    # für den MP4-Export
-    webview.create_window("DrumScore", f"http://127.0.0.1:{server.server_port}", width=1200, height=850)
+    window = webview.create_window("DrumScore", f"http://127.0.0.1:{server.server_port}", width=1200, height=850)
     webview.start()

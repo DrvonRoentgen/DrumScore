@@ -11,7 +11,7 @@ svg{width:100%;display:block}video{width:100%;max-height:48vh;background:#000;di
 .col{fill:#7ab8ff;opacity:.75}.on{fill:#0a3cff;stroke:#0a3cff}
 progress{width:100%;height:18px;margin-top:16px;accent-color:#1d5fd1}
 @media print{#drop,#bar,#status{display:none!important}video,#help,#mixer{display:none!important}.col{display:none}#sheet svg{display:block!important}svg{break-inside:avoid}}
-body{display:flex;gap:16px;align-items:flex-start;max-width:none;background:#c4c8cf}
+body{display:flex;gap:16px;align-items:flex-start;max-width:none;background:#868b93}
 aside{width:230px;flex:none;position:sticky;top:10px;max-height:95vh;overflow:auto;background:#e4e6ea;border-radius:8px;padding:8px}
 #list button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:4px;cursor:pointer;font-size:14px}
 #list button:hover,#list button.sel{background:#b9d4ff}
@@ -26,6 +26,10 @@ aside{width:230px;flex:none;position:sticky;top:10px;max-height:95vh;overflow:au
 .knob{width:62px;height:62px;background:radial-gradient(circle,#111 0 54%,transparent 55%),repeating-conic-gradient(#000 0 6deg,#999 6deg 9deg,#000 9deg 15deg);box-shadow:0 3px 6px #0007}
 .knob::after{background:#fff;left:29px;top:12px}
 video::-webkit-media-controls-mute-button,video::-webkit-media-controls-volume-slider,video::-webkit-media-controls-volume-control-container{display:none!important}
+#sheet{display:block;overflow:hidden;padding:6px 0}#track{display:flex;width:max-content;will-change:transform}
+#sheet #track svg{flex:0 0 1600px;width:1600px;margin-right:-51.2px}
+#sheet.all #track{flex-wrap:wrap;width:auto;transform:none!important}#sheet.all #track svg{flex:0 0 100%;width:100%;margin:0}
+@media print{#sheet #track{display:block;transform:none!important}#sheet #track svg{width:100%;margin:0}}
 </style></head><body>
 <aside><div class="copy"><span style="font-family:serif">©</span> Bastian Thürnagel<br>Version 1.0<br>23.12.2026</div><h3>🥁 Meine Songs</h3><div id="list"></div></aside>
 <div id="app">
@@ -35,7 +39,7 @@ video::-webkit-media-controls-mute-button,video::-webkit-media-controls-volume-s
 <p id="status" role="status"></p>
 <h2 id="title"></h2>
 <video id="player" controls playsinline></video>
-<main id="sheet"></main>
+<main id="sheet"><div id="track"></div></main>
 <div id="mixer"></div>
 <div id="bar"><button id="all">Alle Takte zeigen</button>
 <button id="shift">Takt-Eins verschieben</button><button id="half">Tempo halbieren</button>
@@ -111,11 +115,13 @@ function draw(){
   return Math.max(t,0)};
  const line=(d,w=1.4,c='#000')=>`<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none"/>`;
  let out='';
- for(let row=0;row*4<bars.length;row++){
+ const dur=$('player').duration||0;
+ const count=Math.max(bars.length,Math.ceil(posAt(dur)/16)||0);
+ for(let row=0;row*4<count;row++){
   let g=`<g class="clef">${line('M10 45v30M17 45v30',4)}</g>`;
   for(let y=40;y<=80;y+=10)g+=line(`M0 ${y}H1000`,1,'#555');
-  for(let c=0;c<4&&row*4+c<bars.length;c++){
-   const n=row*4+c,x0=30+c*242,bar=bars[n]||[],X=s=>x0+14+s*14.4;
+  for(let c=0;c<4&&row*4+c<count;c++){
+   const n=row*4+c,x0=30+c*242,bar=bars[n]||[],X=s=>x0+14+s*15.125;
    g+=`<text x="${x0+2}" y="100" font-size="11">${n+1}</text>`+line(`M${x0+242} 40v40`);
    for(let q=0;q<16;q+=4){               // Balken pro Viertel
     const used=[0,1,2,3].map(i=>q+i).filter(s=>bar[s]);
@@ -125,6 +131,11 @@ function draw(){
       g+=line(`M${X(s)+4.5} 18H${X(s)+4.5+(o<s?-1:1)*Math.min(12,Math.abs(X(o)-X(s)))}`,4)}});
     }else if(used.length&&used[0]%4){const x=X(used[0])+4.5;
      g+=line(`M${x} 10q10 7 7 18`,2.5)+(used[0]%2?line(`M${x} 17q10 7 7 18`,2.5):'')}
+   }
+   if(!Object.keys(bar).length){            // Pause: Markierung läuft viertelweise weiter
+    g+=`<rect x="${x0+111}" y="50" width="20" height="5"/>`;
+    for(let q=0;q<16;q+=4){const id=steps.length;steps.push({t:timeAt(n*16+q),row,id});
+     g+=`<g id="s${id}"><rect x="${X(q)-10}" y="-8" width="21" height="115" fill="none"/></g>`}
    }
    bar.forEach((set,s)=>{
     const x=X(s),id=steps.length;let notes='',low=0;
@@ -140,7 +151,7 @@ function draw(){
   }
   out+=`<svg viewBox="0 -12 1000 120">${g}</svg>`;
  }
- $('sheet').innerHTML=out;current=-1;mark();save();
+ $('track').innerHTML=out;current=-1;mark();save();
 }
 // Markierung auf einer Note setzen (auch für die Video-Bilder)
 function light(g,on){
@@ -151,19 +162,30 @@ function light(g,on){
 function mark(){
  const now=$('player').currentTime+.04;let lo=0,hi=steps.length;
  while(lo<hi){const m=(lo+hi)>>1;steps[m].t<=now?lo=m+1:hi=m}
- const k=lo-1,rows=$('sheet').children;
+ const k=lo-1,rows=$('track').children;
  if(k===current||!rows.length)return;
  if(current>=0&&$('s'+current))light($('s'+current),false);
  current=k;const row=k<0?0:steps[k].row;
  [...rows].forEach((r,i)=>r.classList.toggle('cur',i===row));
- const box=$('sheet');
- if(k<0){box.scrollLeft=0;return}
- light($('s'+k),true);
- if(box.classList.contains('all'))rows[row].scrollIntoView({block:'nearest'});
- else{const x=+$('s'+k).querySelector('rect').getAttribute('x');
-  box.scrollTo({left:row*1000+x-box.clientWidth*.35,behavior:'smooth'})}
+ if(k>=0){light($('s'+k),true);if($('sheet').classList.contains('all'))rows[row].scrollIntoView({block:'nearest'})}
 }
-(function tick(){if(song){mark();sync()}requestAnimationFrame(tick)})();
+// Position im Sheet (in Sechzehnteln) zu einem Zeitpunkt, auch zwischen und nach den Schlägen
+function posAt(t){const H=song.hits;let lo=0,hi=H.length;
+ while(lo<hi){const m=(lo+hi)>>1;H[m].t<=t?lo=m+1:hi=m}
+ const a=H[Math.max(lo-1,0)],z=H[Math.min(lo,H.length-1)];
+ const beat=z.t>a.t?a.beat+(t-a.t)/(z.t-a.t)*(z.beat-a.beat):a.beat+(t-a.t)*song.bpm/60;
+ return (beat*factor-shift)*4}
+// Gleichmäßiges Scrollen in jedem Bild statt in Sprüngen von Note zu Note
+let clock=0,before=0;
+function glide(now){
+ const v=$('player'),dt=Math.min((now-before)/1000,.1);before=now;
+ if(v.paused||v.seeking||v.readyState<3)clock=v.currentTime;
+ else{clock+=dt;const off=v.currentTime-clock;clock+=Math.abs(off)>.25?off:off*.05}
+ const x=(44+Math.max(posAt(clock),0)*15.125)*1.6;
+ $('track').style.transform=`translate3d(${Math.min(0,$('sheet').clientWidth*.35-x)}px,0,0)`;
+}
+requestAnimationFrame(function tick(now){if(song){mark();sync();glide(now)}requestAnimationFrame(tick)});
+$('player').addEventListener('loadedmetadata',()=>draw());
 function picture(svg){
  return new Promise((ok,fail)=>{const s=svg.cloneNode(true);
   s.setAttribute('xmlns','http://www.w3.org/2000/svg');s.setAttribute('width',1920);s.setAttribute('height',230);
@@ -175,7 +197,7 @@ $('mp4').onclick=async()=>{
  if(!total){$('status').textContent='Das Video lädt noch, bitte kurz warten.';return}
  busy=true;$('mp4').disabled=true;$('player').pause();
  try{
-  const f=new FormData(),starts=[0],rows=$('sheet').children;
+  const f=new FormData(),starts=[0],rows=$('track').children;
   const c=document.createElement('canvas');c.width=1920;c.height=330;const x=c.getContext('2d');
   const add=async(svg,n)=>{x.fillStyle='#fff';x.fillRect(0,0,1920,330);x.drawImage(await picture(svg),0,50);
    f.append('frame',await new Promise(ok=>c.toBlob(ok,'image/png')),n+'.png')};

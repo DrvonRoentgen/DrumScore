@@ -1,0 +1,11 @@
+flask
+pywebview
+yt-dlp[default]
+deno
+demucs==4.0.1
+torch<2.9
+torchaudio<2.9
+soundfile
+librosa
+pretty_midi
+setuptools<81

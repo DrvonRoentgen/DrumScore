@@ -50,7 +50,7 @@ video::-webkit-media-controls-fullscreen-button{display:none!important}
 <div id="mixer"></div>
 <div id="bar"><button id="full">⛶ Vollbild</button> <button id="all">Alle Takte zeigen</button>
 <button id="shift">Takt-Eins verschieben</button><button id="half">Tempo halbieren</button>
-<button id="double">Tempo verdoppeln</button><button id="mp4">Als MP4 speichern (Tablet)</button> <button onclick="print()">Drucken / PDF</button></div>
+<button id="double">Tempo verdoppeln</button><button id="tab">Für Tablet exportieren</button> <button id="mp4">Als MP4 speichern</button> <button onclick="print()">Drucken / PDF</button></div>
 <p id="help">Hi-Hat: x, offen mit 0 darüber. Ride: x auf der obersten Linie. Crash: x im Kreis. Klick auf ein x wechselt offen/zu bzw. Ride/Crash.</p>
 </div>
 <script>
@@ -277,6 +277,11 @@ function full(on){
 $('full').onclick=()=>full(true);$('exit').onclick=()=>full(false);
 addEventListener('keydown',e=>{if(e.key==='Escape')full(false);
  if(e.key===' '&&$('stage').classList.contains('full')){e.preventDefault();const v=$('player');v.paused?v.play():v.pause()}});
+$('tab').onclick=async()=>{
+ $('status').textContent='Erstelle die Tablet-Datei …';
+ const j=await(await fetch('/tablet/'+song.id,{method:'POST'})).json();
+ $('status').textContent=j.error||'Gespeichert: '+j.path;$('status').scrollIntoView();
+};
 $('shift').onclick=()=>{shift=(shift+1)%4;draw()};
 $('half').onclick=()=>{factor/=2;draw()};
 $('double').onclick=()=>{factor*=2;draw()};

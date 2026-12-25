@@ -1,4 +1,4 @@
-import json, multiprocessing, os, re, runpy, subprocess, sys, tempfile, threading, time, uuid
+import json, multiprocessing, os, re, runpy, shutil, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from urllib.parse import urlparse
 import librosa, numpy as np, pretty_midi
@@ -183,6 +183,36 @@ def create():
 @app.get("/jobs/<job>")
 def status(job):
     return jsonify({k: v for k, v in load(job).items() if k not in ("drums", "src", "url")})
+
+@app.post("/tablet/<job>")
+def tablet(job):
+    """Song mit Video und vier Spuren in eine Datei für das Tablet packen."""
+    song = load(job)
+    if not song:
+        return jsonify(error="Song nicht gefunden."), 404
+    out = WORK / "Tablet"
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = WORK / job
+    parts = {}
+    for name in STEMS:
+        parts[name] = (tmp / f"t_{name}.m4a", stem_path(job, name), "audio/mp4")
+    if song["video"]:
+        parts["media"] = (Path(song["src"]), None, "video/mp4")
+    else:
+        parts["media"] = (tmp / "t_media.m4a", Path(song["src"]), "audio/mp4")
+    for target, source, _ in parts.values():
+        if source and subprocess.run(["ffmpeg", "-y", "-i", str(source), "-vn", "-c:a", "aac", "-b:a", "160k", str(target)],
+                                     capture_output=True, creationflags=NO_WINDOW).returncode:
+            return jsonify(error="Umwandeln der Tonspuren fehlgeschlagen."), 500
+    head = json.dumps({"id": job, "song": {k: v for k, v in song.items() if k not in ("drums", "src", "url")},
+                       "files": [[n, p[0].stat().st_size, p[2]] for n, p in parts.items()]}).encode()
+    path = out / (re.sub(r'[\\/:*?"<>|]', "_", song["title"])[:80] + ".drumsong")
+    with open(path, "wb") as f:
+        f.write(len(head).to_bytes(4, "little") + head)
+        for target, _, _ in parts.values():
+            with open(target, "rb") as part:
+                shutil.copyfileobj(part, f)
+    return jsonify(path=str(path))
 
 @app.post("/fullscreen")
 def fullscreen():

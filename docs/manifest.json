@@ -1,0 +1,1 @@
+{"name": "DrumScore", "short_name": "DrumScore", "start_url": "./", "display": "standalone", "background_color": "#868b93", "theme_color": "#868b93", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}

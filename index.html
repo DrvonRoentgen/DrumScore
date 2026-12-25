@@ -31,6 +31,12 @@ video::-webkit-media-controls-mute-button,video::-webkit-media-controls-volume-s
 #sheet.all #track{flex-wrap:wrap;width:auto;transform:none!important}#sheet.all #track svg{flex:0 0 100%;width:100%;margin:0}
 @media print{#sheet #track{display:block;transform:none!important}#sheet #track svg{width:100%;margin:0}}
 #folder{width:100%;cursor:pointer}#path{font-size:12px;word-break:break-all;margin-top:6px}
+video::-webkit-media-controls-fullscreen-button{display:none!important}
+#exit{display:none}
+#stage.full{position:fixed;inset:0;z-index:20;background:#000}
+#stage.full video{width:100%!important;height:100%!important;max-height:none;object-fit:contain}
+#stage.full #sheet{position:absolute;left:0;right:0;bottom:64px;opacity:.6}
+#stage.full #exit{display:block;position:absolute;right:14px;top:14px}
 </style></head><body>
 <aside><div class="copy"><span style="font-family:serif">©</span> Bastian Thürnagel<br>Version 1.0<br>23.12.2026</div><h3>🥁 Meine Songs</h3><div id="list"></div><hr><button id="folder">📁 Speicherort wählen</button><div id="path"></div></aside>
 <div id="app">
@@ -39,12 +45,12 @@ video::-webkit-media-controls-mute-button,video::-webkit-media-controls-volume-s
 <div id="load" hidden><progress id="pbar" max="100" value="0"></progress><div id="ptext"></div></div></div>
 <p id="status" role="status"></p>
 <h2 id="title"></h2>
-<video id="player" controls playsinline></video>
-<main id="sheet"><div id="track"></div></main>
+<div id="stage"><video id="player" controls playsinline></video>
+<main id="sheet"><div id="track"></div></main><button id="exit">✕ Vollbild beenden</button></div>
 <div id="mixer"></div>
-<div id="bar"><button id="all">Alle Takte zeigen</button>
+<div id="bar"><button id="full">⛶ Vollbild</button> <button id="all">Alle Takte zeigen</button>
 <button id="shift">Takt-Eins verschieben</button><button id="half">Tempo halbieren</button>
-<button id="double">Tempo verdoppeln</button><button id="mp4">Als MP4 speichern</button> <button onclick="print()">Drucken / PDF</button></div>
+<button id="double">Tempo verdoppeln</button><button id="mp4">Als MP4 speichern (Tablet)</button> <button onclick="print()">Drucken / PDF</button></div>
 <p id="help">Hi-Hat: x, offen mit 0 darüber. Ride: x auf der obersten Linie. Crash: x im Kreis. Klick auf ein x wechselt offen/zu bzw. Ride/Crash.</p>
 </div>
 <script>
@@ -263,6 +269,14 @@ $('player').onpause=$('player').onwaiting=$('player').onseeking=stop;
 $('player').onvolumechange=()=>{if(buffers&&!$('player').muted)$('player').muted=true};
 $('sheet').onclick=e=>{const k=e.target.closest('[data-k]')?.dataset.k;
  if(k!==undefined&&SWAP[song.hits[k].i]){song.hits[k].i=SWAP[song.hits[k].i];draw()}};
+function full(on){
+ if($('stage').classList.contains('full')===on)return;
+ if(on){$('sheet').classList.remove('all');$('all').textContent='Alle Takte zeigen'}
+ $('stage').classList.toggle('full',on);fetch('/fullscreen',{method:'POST'});
+}
+$('full').onclick=()=>full(true);$('exit').onclick=()=>full(false);
+addEventListener('keydown',e=>{if(e.key==='Escape')full(false);
+ if(e.key===' '&&$('stage').classList.contains('full')){e.preventDefault();const v=$('player');v.paused?v.play():v.pause()}});
 $('shift').onclick=()=>{shift=(shift+1)%4;draw()};
 $('half').onclick=()=>{factor/=2;draw()};
 $('double').onclick=()=>{factor*=2;draw()};

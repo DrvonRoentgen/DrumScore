@@ -184,6 +184,12 @@ def create():
 def status(job):
     return jsonify({k: v for k, v in load(job).items() if k not in ("drums", "src", "url")})
 
+@app.post("/fullscreen")
+def fullscreen():
+    if window:
+        window.toggle_fullscreen()
+    return "", 204
+
 @app.get("/folder")
 def folder():
     return jsonify(folder=str(WORK))
@@ -269,11 +275,12 @@ def video(job):
         mix += ["-filter_complex", graph + "[a0][a1][a2][a3]amix=inputs=4:normalize=0,alimiter=limit=0.97", str(sound)]
         if subprocess.run(mix, capture_output=True, creationflags=NO_WINDOW).returncode:
             return jsonify(error="Mischen der Spuren fehlgeschlagen."), 500
-    background = ["-i", str(src)] if jobs[job]["video"] else ["-f", "lavfi", "-i", "color=white:s=1920x750:r=25"]
+    background = ["-i", str(src)] if jobs[job]["video"] else ["-f", "lavfi", "-i", "color=white:s=1920x1080:r=25"]
     p = subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(d / "list.txt"), "-i", str(sound),
         *background, "-filter_complex",
-        "[2:V:0]scale=1920:750:force_original_aspect_ratio=decrease,"
-        "pad=1920:1080:(ow-iw)/2:(750-ih)/2:white,setsar=1,fps=25[bg];[bg][0:v]overlay=0:750:eof_action=repeat[v]",
+        "[2:V:0]scale=1920:1080:force_original_aspect_ratio=decrease,"
+        "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25[bg];[0:v]format=rgba,colorchannelmixer=aa=0.65[s];"
+        "[bg][s]overlay=0:750:eof_action=repeat[v]",
         "-map", "[v]", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-t", str(total), str(out)],
         capture_output=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)

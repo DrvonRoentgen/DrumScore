@@ -52,10 +52,10 @@ video::-webkit-media-controls-fullscreen-button{display:none!important}
 <div id="stage"><video id="player" controls playsinline></video>
 <main id="sheet"><div id="track"></div></main><button id="exit">✕ Vollbild beenden</button></div>
 <div id="mixer"></div>
-<div id="bar"><button id="full">⛶ Vollbild</button> <button id="all">Alle Takte zeigen</button>
+<div id="bar"><button id="full">⛶ Vollbild</button> <button id="edit">✏ Noten bearbeiten</button><span id="tools" hidden><select id="ins" aria-label="Instrument"><option value="snare">Snare</option><option value="kick">Bassdrum</option><option value="tom1">Tom 1 (hoch)</option><option value="tom2">Tom 2 (mittel)</option><option value="tom3">Floor-Tom</option><option value="hihat">Hi-Hat zu</option><option value="open">Hi-Hat offen</option><option value="ride">Ride</option><option value="crash">Crash</option></select><select id="grid" aria-label="Raster"><option value="1">16tel</option><option value="0.5">32tel</option><option value="1.3333333">8tel-Triole</option><option value="0.6666667">16tel-Triole</option></select></span> <button id="all">Alle Takte zeigen</button>
 <button id="shift">Takt-Eins verschieben</button><button id="half">Tempo halbieren</button>
 <button id="double">Tempo verdoppeln</button><button id="mp4">Als MP4 speichern</button> <button onclick="print()">Drucken / PDF</button></div>
-<p id="help">Hi-Hat: x, offen mit 0 darüber. Ride: x auf der obersten Linie. Crash: x im Kreis. Klick auf ein x wechselt offen/zu bzw. Ride/Crash.</p>
+<p id="help">Hi-Hat: x, offen mit 0 darüber. Ride: x auf der obersten Linie. Toms von oben: Tom 1, Tom 2, darunter die Snare, dann Floor-Tom. Bearbeiten: freie Stelle antippen setzt eine Note, Note antippen löscht sie. Crash: x im Kreis. Klick auf ein x wechselt offen/zu bzw. Ride/Crash.</p>
 </div>
 <script>
 const dbp=new Promise((ok,no)=>{const r=indexedDB.open('drumscore',1);r.onupgradeneeded=()=>r.result.createObjectStore('songs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
@@ -78,7 +78,7 @@ window.fetch=async(url,opt={})=>{
 const $=id=>document.getElementById(id);
 let song,factor=1,shift=0,bars=[],busy=false,steps=[],current=-1;
 // Höhe im Notensystem (Linien bei y = 40,50,60,70,80) und Kopfform
-const KIT={crash:[24,'x'],hihat:[33,'x'],open:[33,'x'],ride:[40,'x'],tom:[45,'o'],snare:[55,'o'],kick:[75,'o']};
+const KIT={crash:[24,'x'],hihat:[33,'x'],open:[33,'x'],ride:[40,'x'],tom1:[45,'o'],tom2:[50,'o'],tom:[50,'o'],snare:[55,'o'],tom3:[65,'o'],kick:[75,'o']};
 const SWAP={hihat:'open',open:'hihat',ride:'crash',crash:'ride'};
 async function start(data){
  if(busy)return;busy=true;$('status').textContent='Starte …';
@@ -136,9 +136,17 @@ addEventListener('drop',async e=>{e.preventDefault();$('drop').classList.remove(
 function draw(){
  $('title').textContent=`${song.title} (ca. ${Math.round(song.bpm*factor)} BPM, 4/4)`;
  bars=[];steps=[];
- for(const h of song.hits){
-  const s=Math.round((h.beat*factor-shift)*4); if(s<0)continue;
-  ((bars[Math.floor(s/16)]??=[])[s%16]??=new Map()).set(h.i,song.hits.indexOf(h));
+ const beats={};
+ song.hits.forEach((h,k)=>{const p=h.beat*factor-shift,b=Math.floor(p+1/16);(beats[b]??=[]).push({f:p-b,k,i:h.i})});
+ for(const [b,group] of Object.entries(beats)){
+  let best=4,min=9;
+  for(const [g,extra] of [[4,0],[8,.025],[3,.015],[6,.03]]){
+   const taken=new Set();let err=extra;
+   for(const n of group){const slot=Math.round(n.f*g),id=n.i+slot;err+=Math.abs(n.f-slot/g)/group.length;if(taken.has(id))err+=.05;taken.add(id)}
+   if(err<min){min=err;best=g}
+  }
+  for(const n of group){const u=b*24+Math.round(n.f*best)*24/best;if(u<0)continue;
+   ((bars[Math.floor(u/96)]??={})[u%96]??=new Map()).set(n.i,n.k)}
  }
  const timeAt=s=>{const beat=(s/4+shift)/factor,H=song.hits,i=H.findIndex(h=>h.beat>=beat);
   const a=H[i<0?H.length-1:Math.max(i-1,0)],z=H[i<0?H.length-1:i];
@@ -152,15 +160,21 @@ function draw(){
   let g=`<g class="clef">${line('M10 45v30M17 45v30',4)}</g>`;
   for(let y=40;y<=80;y+=10)g+=line(`M0 ${y}H1000`,1,'#555');
   for(let c=0;c<4&&row*4+c<count;c++){
-   const n=row*4+c,x0=30+c*242,bar=bars[n]||[],X=s=>x0+14+s*15.125;
+   const n=row*4+c,x0=30+c*242,bar=bars[n]||{},X=s=>x0+14+s*15.125;
    g+=`<text x="${x0+2}" y="100" font-size="11">${n+1}</text>`+line(`M${x0+242} 40v40`);
+   const all=Object.keys(bar).map(Number).sort((x,y)=>x-y),dense=new Set();
    for(let q=0;q<16;q+=4){               // Balken pro Viertel
-    const used=[0,1,2,3].map(i=>q+i).filter(s=>bar[s]);
+    const used=all.map(u=>u/6).filter(p=>p>=q&&p<q+4);
+    if(!used.length)continue;
+    const tri=used.some(p=>Math.abs(p*2-Math.round(p*2))>.01),fine=used.some((p,i)=>i&&p-used[i-1]<.8);
+    if(fine)used.forEach(p=>dense.add(p));
+    if(tri)g+=`<text x="${X(q+1.7)}" y="92" font-size="12" font-style="italic">${used.some(p=>Math.round(p*6)%8)?6:3}</text>`;
     if(used.length>1){
      g+=line(`M${X(used[0])+4} 10H${X(used.at(-1))+5}`,5);
-     used.forEach((s,i)=>{if(s%2){const o=i?used[i-1]:used[i+1];
-      g+=line(`M${X(s)+4.5} 18H${X(s)+4.5+(o<s?-1:1)*Math.min(12,Math.abs(X(o)-X(s)))}`,4)}});
-    }else if(used.length&&used[0]%4){const x=X(used[0])+4.5;
+     used.slice(1).forEach((p,i)=>{const d=p-used[i],from=X(used[i])+4.5,to=X(p)+4.5;
+      if(d<=1.05)g+=line(`M${from} 17H${to}`,4);if(d<=.55)g+=line(`M${from} 24H${to}`,4)});
+     used.forEach((p,i)=>{if(p%2===1&&(!i||p-used[i-1]>1.05)&&!(used[i+1]-p<=1.05))g+=line(`M${X(p)+4.5} 17h${i?-10:10}`,4)});
+    }else if(used[0]%4){const x=X(used[0])+4.5;
      g+=line(`M${x} 10q10 7 7 18`,2.5)+(used[0]%2?line(`M${x} 17q10 7 7 18`,2.5):'')}
    }
    if(!Object.keys(bar).length){            // Pause: Markierung läuft viertelweise weiter
@@ -168,16 +182,16 @@ function draw(){
     for(let q=0;q<16;q+=4){const id=steps.length;steps.push({t:timeAt(n*16+q),row,id});
      g+=`<g id="s${id}"><rect x="${X(q)-10}" y="-8" width="21" height="115" fill="none"/></g>`}
    }
-   bar.forEach((set,s)=>{
+   all.forEach(u=>{const set=bar[u],s=u/6,f=dense.has(s)?.7:1;
     const x=X(s),id=steps.length;let notes='',low=0;
     steps.push({t:timeAt(n*16+s),row,id});
     for(const [i,k] of set){const [y,head]=KIT[i];low=Math.max(low,y);
      notes+=`<g data-k="${k}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="6" fill="transparent" stroke="none"/>`;
-     notes+=head==='x'?line(`M${x-4.5} ${y-4.5}l9 9m0-9l-9 9`,2):`<ellipse cx="${x}" cy="${y}" rx="5.2" ry="4.2"/>`;
+     notes+=head==='x'?line(`M${x-4.5*f} ${y-4.5*f}l${9*f} ${9*f}m0 ${-9*f}l${-9*f} ${9*f}`,2):`<ellipse cx="${x}" cy="${y}" rx="${5.2*f}" ry="${4.2*f}"/>`;
      if(i==='crash')notes+=`<circle cx="${x}" cy="${y}" r="8" fill="none" stroke="#000"/>`;
      if(i==='open')notes+=`<text x="${x+4.5}" y="3" font-size="14" font-weight="bold" text-anchor="middle">0</text>`;
      notes+='</g>';}
-    g+=`<g id="s${id}"><rect x="${x-10}" y="-8" width="21" height="115" fill="none"/>${line(`M${x+4.5} ${low}V10`)}${notes}</g>`;
+    g+=`<g id="s${id}"><rect x="${x-10*f}" y="-8" width="${21*f}" height="115" fill="none"/>${line(`M${x+4.5} ${low}V10`)}${notes}</g>`;
    });
   }
   out+=`<svg viewBox="0 -12 1000 120">${g}</svg>`;
@@ -198,7 +212,7 @@ function mark(){
  if(current>=0&&$('s'+current))light($('s'+current),false);
  current=k;const row=k<0?0:steps[k].row;
  [...rows].forEach((r,i)=>r.classList.toggle('cur',i===row));
- if(k>=0){light($('s'+k),true);if($('sheet').classList.contains('all'))rows[row].scrollIntoView({block:'nearest'})}
+ if(k>=0){light($('s'+k),true);if($('sheet').classList.contains('all'))!editing&&rows[row].scrollIntoView({block:'nearest'})}
 }
 // Position im Sheet (in Sechzehnteln) zu einem Zeitpunkt, auch zwischen und nach den Schlägen
 function posAt(t){const H=song.hits;let lo=0,hi=H.length;
@@ -288,8 +302,23 @@ async function loadStems(id){
 $('player').onplaying=$('player').onseeked=play;
 $('player').onpause=$('player').onwaiting=$('player').onseeking=stop;
 $('player').onvolumechange=()=>{if(buffers&&!$('player').muted)$('player').muted=true};
-$('sheet').onclick=e=>{const k=e.target.closest('[data-k]')?.dataset.k;
- if(k!==undefined&&SWAP[song.hits[k].i]){song.hits[k].i=SWAP[song.hits[k].i];draw()}};
+let editing=false;
+$('edit').onclick=()=>{editing=!editing;$('tools').hidden=!editing;$('edit').textContent=editing?'✔ Bearbeiten beenden':'✏ Noten bearbeiten';
+ $('player').pause();$('sheet').classList.toggle('all',editing);$('all').textContent=editing?'Nur aktuelle Zeile':'Alle Takte zeigen';current=-1;mark()};
+$('sheet').onclick=e=>{
+ const k=e.target.closest('[data-k]')?.dataset.k,H=song.hits;
+ if(!editing){if(k!==undefined&&SWAP[H[k].i]){H[k].i=SWAP[H[k].i];draw()}return}
+ if(k!==undefined){if(H.length>2){H.splice(k,1);draw()}return}
+ const svg=e.target.closest('svg');if(!svg)return;
+ const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+ const row=[...$('track').children].indexOf(svg),c=Math.floor((pt.x-30)/242);if(c<0||c>3)return;
+ const g=+$('grid').value,p=Math.max(0,Math.min(Math.round((pt.x-44-c*242)/15.125/g)*g,16-g));
+ const beat=(((row*4+c)*16+p)/4+shift)/factor;
+ let i=H.findIndex(h=>h.beat>beat);if(i<0)i=H.length;
+ const a=H[Math.max(i-1,0)],z=H[Math.min(i,H.length-1)];
+ const t=z.beat>a.beat?a.t+(beat-a.beat)/(z.beat-a.beat)*(z.t-a.t):a.t+(beat-a.beat)*60/song.bpm;
+ H.splice(i,0,{beat,t:Math.max(t,0),i:$('ins').value});draw();
+};
 function full(on){
  if($('stage').classList.contains('full')===on)return;
  if(on){$('sheet').classList.remove('all');$('all').textContent='Alle Takte zeigen'}

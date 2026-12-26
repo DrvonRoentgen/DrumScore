@@ -80,6 +80,14 @@ def refine(hits, y, sr):
     for h in cym:
         near = sum(abs(o["beat"] - h["beat"]) <= 2 for o in cym) - 1
         h["i"] = "ride" if near >= 2 and level(h["t"]) < loud + 6 else "crash"
+    for h in hits:          # Tom-Höhe aus dem Grundton schätzen
+        if h["i"] == "tom":
+            part = y[int(h["t"] * sr):int((h["t"] + 0.15) * sr)]
+            spec = np.abs(np.fft.rfft(part, 8192))
+            freq = np.fft.rfftfreq(8192, 1 / sr)
+            band = (freq > 55) & (freq < 350)
+            pitch = freq[band][spec[band].argmax()] if len(part) else 130
+            h["i"] = "tom3" if pitch < 110 else "tom2" if pitch < 170 else "tom1"
     return hits
 
 def has_stream(path, kind):
